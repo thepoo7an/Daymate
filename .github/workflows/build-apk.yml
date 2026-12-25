@@ -32,50 +32,9 @@ jobs:
 
       - name: Accept Android SDK licenses & install required platform
         run: |
-          set +e
-          WHICH=$(command -v sdkmanager)
-          VER=$(sdkmanager --version 2>&1 | tr '\r' '\n' | grep -v '^[[:space:]]*$' | head -1)
-          BEFORE=$(ls "$ANDROID_SDK_ROOT/platforms" 2>&1 | paste -sd, -)
-          AVAIL=$(sdkmanager --list 2>/dev/null | grep -E "platforms;android-3[67]" | head -8 | paste -sd'|' -)
-          yes | sdkmanager --licenses > /dev/null 2>&1
-          sdkmanager "platforms;android-37" > /tmp/inst1.txt 2>&1
-          RC1=$?
-          ERR1=$(tr '\r' '\n' < /tmp/inst1.txt | grep -iE "error|failed|exception|warning|not found|unable" | head -3 | paste -sd'|' -)
-          RC2="skipped"
-          ERR2=""
-          if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-37" ]; then
-            sdkmanager --channel=3 "platforms;android-37" > /tmp/inst2.txt 2>&1
-            RC2=$?
-            ERR2=$(tr '\r' '\n' < /tmp/inst2.txt | grep -iE "error|failed|exception|warning|not found|unable" | head -3 | paste -sd'|' -)
-          fi
-          AFTER=$(ls "$ANDROID_SDK_ROOT/platforms" 2>&1 | paste -sd, -)
-          {
-            echo "which=$WHICH"
-            echo "version=$VER"
-            echo "root=$ANDROID_SDK_ROOT"
-            echo "before=$BEFORE"
-            echo "avail=$AVAIL"
-            echo "stable_rc=$RC1"
-            echo "stable_err=$ERR1"
-            echo "channel3_rc=$RC2"
-            echo "channel3_err=$ERR2"
-            echo "after=$AFTER"
-          } > sdk-diagnostics.txt
-          FACTS=$(paste -sd';' sdk-diagnostics.txt | tr '%' ' ' | sed 's/::/./g' | cut -c1-1800)
-          echo "::error title=SDK facts::$FACTS"
-          if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-37" ]; then
-            echo "::error title=SDK platform missing::platforms/android-37 still not installed; see sdk-diagnostics artifact"
-            exit 1
-          fi
-          sdkmanager "build-tools;37.0.0" || sdkmanager --channel=3 "build-tools;37.0.0" || sdkmanager "build-tools;36.0.0"
-
-      - name: Upload SDK diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sdk-diagnostics
-          path: sdk-diagnostics.txt
-          if-no-files-found: ignore
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37.0"
+          sdkmanager "build-tools;37.0.0" || sdkmanager "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
