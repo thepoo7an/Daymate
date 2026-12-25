@@ -1,5 +1,13 @@
 # DayMate — Release Notes
 
+## Version 1.0.1 (versionCode 2)
+Hotfix for a launch crash in 1.0.0: constructing the repository eagerly touched
+`FirebaseFirestore.getInstance()`/`Firebase.auth`, which throws when the APK is
+built without `google-services.json` (no default FirebaseApp). The cloud
+repository now resolves Firebase lazily and only when actually configured, so
+the offline-first app starts normally. Regression smoke test added
+(`DayMateStartupSmokeTest`); CI now runs the full unit-test suite.
+
 ## Version 1.0.0 (versionCode 1)
 Initial production-structured release of **DayMate** (`com.daymate.app`):
 - Persian-first RTL interface with default Dark theme, Light/System alternatives, and scalable `Vazirmatn` + `JetBrains Mono` typography.

@@ -84,7 +84,9 @@ object GoogleAuthHelper {
             }.onFailure { e ->
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             }
-            Firebase.auth.signOut()
+            // Firebase may not be configured (no google-services.json); sign-out is best-effort.
+            runCatching { Firebase.auth.signOut() }
+                .onFailure { e -> Log.w("Auth", "Firebase sign-out skipped: ${e.message}") }
         }
     }
 }

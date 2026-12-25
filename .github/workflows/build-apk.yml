@@ -73,11 +73,11 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew || true
 
-      - name: Run unit tests (DayMateUnitTest)
-        timeout-minutes: 15
+      - name: Run unit tests (all)
+        timeout-minutes: 20
         run: |
           set +e
-          ./gradlew :app:testDebugUnitTest --tests "com.daymate.app.DayMateUnitTest" --no-daemon --console=plain > /tmp/gtest.log 2>&1
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain > /tmp/gtest.log 2>&1
           RC=$?
           tail -n 60 /tmp/gtest.log | tr '\r' '\n' | grep -v '^[[:space:]]*$' > /tmp/gtail.txt
           FACTS=$(paste -sd';' /tmp/gtail.txt | tr '%' ' ' | sed 's/::/./g' | cut -c1-9000)
@@ -110,15 +110,15 @@ jobs:
             echo "::error title=Gradle build failure tail::rc=$RC;$FACTS"
             exit $RC
           fi
-          cp "$SRC" dist/DayMate-v1.0.0-SamsungA57.apk
+          cp "$SRC" dist/DayMate-v1.0.1-SamsungA57.apk
           ls -lh dist/
           echo "::notice title=Gradle build output tail::$FACTS"
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DayMate-v1.0.0-SamsungA57-APK
-          path: dist/DayMate-v1.0.0-SamsungA57.apk
+          name: DayMate-v1.0.1-SamsungA57-APK
+          path: dist/DayMate-v1.0.1-SamsungA57.apk
           retention-days: 90
 
       - name: Publish APK to GitHub Releases (one-tap download on phone)
@@ -126,9 +126,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: DayMate v1.0.0 (Samsung A57 APK)
+          name: DayMate v1.0.1 (Samsung A57 APK)
           body: |
-            نسخه آماده نصب **DayMate v1.0.0** برای گوشی **Samsung Galaxy A57**.
-            فایل `DayMate-v1.0.0-SamsungA57.apk` را مستقیماً روی گوشی دانلود و نصب کنید.
-          files: dist/DayMate-v1.0.0-SamsungA57.apk
+            نسخه آماده نصب **DayMate v1.0.1** برای گوشی **Samsung Galaxy A57** — رفع کرش هنگام اجرای برنامه در نسخه 1.0.0.
+            فایل `DayMate-v1.0.1-SamsungA57.apk` را مستقیماً روی گوشی دانلود و نصب کنید.
+            اگر نسخه قبلی (1.0.0) نصب است، ابتدا آن را حذف کنید و سپس این نسخه را نصب کنید.
+          files: dist/DayMate-v1.0.1-SamsungA57.apk
           make_latest: "true"

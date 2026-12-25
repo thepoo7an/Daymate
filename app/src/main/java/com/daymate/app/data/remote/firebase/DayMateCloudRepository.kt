@@ -7,6 +7,8 @@ import com.daymate.app.domain.usecase.ConflictResolver
 import com.daymate.app.domain.usecase.ConflictWinner
 import com.example.R
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -23,19 +25,39 @@ data class SyncSummary(
  * Optional Firestore sync repository using the provisioned named database ID exclusively.
  * Never invoked unless user has authenticated via Google Sign-In AND accepted sync consent.
  */
-class DayMateCloudRepository(private val db: FirebaseFirestore) {
+class DayMateCloudRepository(context: Context) {
 
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    private val appContext: Context = context.applicationContext
 
-    private val auth = Firebase.auth
+    // Resolve Firebase lazily, and only after confirming a default FirebaseApp exists.
+    // This APK is built without google-services.json (offline-first local mode), so there
+    // is no default FirebaseApp. Touching FirebaseFirestore.getInstance() or Firebase.auth
+    // in the constructor therefore threw IllegalStateException. Because MainViewModel
+    // eagerly accesses container.repository at launch, that crashed the app on startup
+    // before any UI was shown. Construction must now be side-effect free; the upload/fetch
+    // methods already convert failures into Result.failure.
+    private val db: FirebaseFirestore by lazy { firestore() }
+    private val auth: FirebaseAuth by lazy { firebaseAuth() }
+
+    private fun requireFirebaseApp() {
+        check(FirebaseApp.getApps(appContext).isNotEmpty()) {
+            "پیکربندی ابری (Firebase) در این نسخه وجود ندارد؛ برنامه به‌صورت آفلاین و محلی کار می‌کند."
+        }
+    }
+
+    private fun firestore(): FirebaseFirestore {
+        requireFirebaseApp()
+        return FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+    }
+
+    private fun firebaseAuth(): FirebaseAuth {
+        requireFirebaseApp()
+        return Firebase.auth
+    }
 
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
-        check(!uid.isNullOrBlank()) { "User must sign in with Google before cloud sync." }
+        check(!uid.isNullOrBlank()) { "برای همگام‌سازی ابری ابتدا باید با حساب گوگل وارد شوید." }
         return uid
     }
 
