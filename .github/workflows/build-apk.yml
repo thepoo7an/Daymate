@@ -74,22 +74,44 @@ jobs:
         run: chmod +x ./gradlew || true
 
       - name: Run unit tests (DayMateUnitTest)
-        run: ./gradlew :app:testDebugUnitTest --tests "com.daymate.app.DayMateUnitTest" --no-daemon
+        run: |
+          set +e
+          ./gradlew :app:testDebugUnitTest --tests "com.daymate.app.DayMateUnitTest" --no-daemon --console=plain > /tmp/gtest.log 2>&1
+          RC=$?
+          tail -n 60 /tmp/gtest.log | tr '\r' '\n' | grep -v '^[[:space:]]*$' > /tmp/gtail.txt
+          FACTS=$(paste -sd';' /tmp/gtail.txt | tr '%' ' ' | sed 's/::/./g' | cut -c1-9000)
+          if [ $RC -ne 0 ]; then
+            echo "::error title=Gradle test failure tail::rc=$RC;$FACTS"
+          else
+            echo "::notice title=Gradle test output tail::$FACTS"
+          fi
+          exit $RC
 
       - name: Build installable APK
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set +e
           mkdir -p dist
           if [ "$USE_RELEASE_SIGNING" = "true" ]; then
-            ./gradlew :app:assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk dist/DayMate-v1.0.0-SamsungA57.apk
+            ./gradlew :app:assembleRelease --no-daemon --console=plain > /tmp/gbuild.log 2>&1
+            RC=$?
+            SRC=app/build/outputs/apk/release/app-release.apk
           else
-            ./gradlew :app:assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk dist/DayMate-v1.0.0-SamsungA57.apk
+            ./gradlew :app:assembleDebug --no-daemon --console=plain > /tmp/gbuild.log 2>&1
+            RC=$?
+            SRC=app/build/outputs/apk/debug/app-debug.apk
           fi
+          tail -n 60 /tmp/gbuild.log | tr '\r' '\n' | grep -v '^[[:space:]]*$' > /tmp/gtail.txt
+          FACTS=$(paste -sd';' /tmp/gtail.txt | tr '%' ' ' | sed 's/::/./g' | cut -c1-9000)
+          if [ $RC -ne 0 ]; then
+            echo "::error title=Gradle build failure tail::rc=$RC;$FACTS"
+            exit $RC
+          fi
+          cp "$SRC" dist/DayMate-v1.0.0-SamsungA57.apk
           ls -lh dist/
+          echo "::notice title=Gradle build output tail::$FACTS"
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
