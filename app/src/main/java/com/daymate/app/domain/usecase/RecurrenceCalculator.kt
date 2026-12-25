@@ -105,7 +105,7 @@ object RecurrenceCalculator {
         startAt: Long?,
         tz: TimeZone
     ): Long {
-        val effectiveStart = maxOf(afterEpochMs, (startAt ?: Long.MIN_VALUE) - 1L)
+        val effectiveStart = if (startAt == null) afterEpochMs else maxOf(afterEpochMs, startAt - 1L)
         val anchor = Calendar.getInstance(tz).apply { timeInMillis = anchorMs }
         val hour = anchor.get(Calendar.HOUR_OF_DAY)
         val minute = anchor.get(Calendar.MINUTE)
@@ -170,7 +170,7 @@ object RecurrenceCalculator {
         startAt: Long?,
         tz: TimeZone
     ): Long {
-        val effectiveStart = maxOf(afterEpochMs, (startAt ?: Long.MIN_VALUE) - 1L)
+        val effectiveStart = if (startAt == null) afterEpochMs else maxOf(afterEpochMs, startAt - 1L)
         val anchor = Calendar.getInstance(tz).apply { timeInMillis = anchorMs }
         val dayOfMonth = anchor.get(Calendar.DAY_OF_MONTH)
         val hour = anchor.get(Calendar.HOUR_OF_DAY)
