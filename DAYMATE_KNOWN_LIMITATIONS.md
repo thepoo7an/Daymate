@@ -1,0 +1,8 @@
+# DayMate — Known Limitations & Platform Constraints
+
+1. **Minute-based Interval Reminders in Doze:** Android Doze, App Standby Buckets, and Samsung One UI battery optimization throttle exact minute-by-minute execution in deep background states. DayMate displays an in-app warning on minute-interval reminders and provides a Samsung One UI system-health checklist rather than claiming guaranteed precision in all OS states.
+2. **Do Not Disturb & System Volume:** DayMate respects user system volume and Do Not Disturb policies and intentionally does not attempt to bypass OS audio restrictions.
+3. **Offline Persian Speech Recognition:** `SpeechRecognizer` (`fa-IR`) depends on device speech packages / internet availability. A manual Persian text-command input fallback is always available inside the voice assistant sheet.
+4. **Dependency Injection Implementation:** Uses manual constructor injection (`DayMateContainer`) rather than the Hilt Gradle plugin to maintain compatibility with AGP 9.1.1 and Kotlin 2.4.21 in this workspace.
+5. **Physical Device & Release Verification:** Automated verification covers JVM unit tests and build compilation in the cloud build environment. Physical Samsung Galaxy A57 / One UI Doze, reboot, DND, and battery tests must be executed manually on target hardware before public Play Store distribution.
+6. **Firestore Rules Emulator Verification:** `firebase.json` and `firestore.test.js` are included at repository root. Run `node --test firestore.test.js` in an environment with Node.js and `@firebase/rules-unit-testing` to execute emulator rule assertions locally.

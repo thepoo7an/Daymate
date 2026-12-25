@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "Appointment": {
+      "title": "Appointment",
+      "description": "User-authored calendar appointment synchronized optionally to Firebase Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of owner." },
+        "title": { "type": "string", "description": "Appointment title (1..160 chars)." },
+        "description": { "type": "string", "description": "Optional notes (max 1000 chars)." },
+        "location": { "type": "string", "description": "Optional location (max 240 chars)." },
+        "startAt": { "type": "integer", "description": "UTC epoch ms start time." },
+        "endAt": { "type": "integer", "description": "Optional UTC epoch ms end time." },
+        "timezoneId": { "type": "string", "description": "IANA timezone identifier." },
+        "repeatRuleId": { "type": "string", "description": "Optional linked RepeatRule UUID." },
+        "preAlertMinutes": { "type": "string", "description": "CSV list of pre-event alert offsets in minutes." },
+        "status": { "type": "string", "enum": ["SCHEDULED", "COMPLETED", "CANCELLED"] },
+        "revision": { "type": "integer", "description": "Monotonic revision counter." },
+        "createdAtMs": { "type": "integer", "description": "Local UTC creation ms." },
+        "updatedAtMs": { "type": "integer", "description": "Local UTC update ms." },
+        "deletedAtMs": { "type": "integer", "description": "Optional soft-delete UTC ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "title", "startAt", "timezoneId", "status", "revision", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "User-authored reminder synchronized optionally to Firebase Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of owner." },
+        "title": { "type": "string", "description": "Reminder title (1..160 chars)." },
+        "description": { "type": "string", "description": "Optional notes (max 1000 chars)." },
+        "scheduleType": { "type": "string", "enum": ["ONE_TIME", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM_WEEKDAYS", "INTERVAL_MINUTES", "INTERVAL_HOURS", "TIME_WINDOW"] },
+        "triggerAt": { "type": "integer", "description": "Primary UTC epoch ms trigger time." },
+        "intervalValue": { "type": "integer", "description": "Optional interval magnitude." },
+        "intervalUnit": { "type": "string", "description": "Optional interval unit (MINUTES, HOURS)." },
+        "repeatRuleId": { "type": "string", "description": "Optional RepeatRule UUID." },
+        "startAt": { "type": "integer", "description": "Optional start boundary UTC ms." },
+        "endAt": { "type": "integer", "description": "Optional end boundary UTC ms." },
+        "activeDays": { "type": "string", "description": "Optional CSV weekday mask." },
+        "soundId": { "type": "string", "description": "Alert sound identifier." },
+        "soundEnabled": { "type": "boolean" },
+        "vibrationEnabled": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "revision": { "type": "integer" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "deletedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "scheduleType", "triggerAt", "soundId", "soundEnabled", "vibrationEnabled", "enabled", "revision", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "RepeatRule": {
+      "title": "RepeatRule",
+      "description": "Explicit recurring wall-clock scheduling rule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["DAILY", "WEEKLY", "MONTHLY", "CUSTOM_WEEKDAYS", "INTERVAL"] },
+        "interval": { "type": "integer" },
+        "weekDays": { "type": "string" },
+        "monthDay": { "type": "integer" },
+        "startAt": { "type": "integer" },
+        "endAt": { "type": "integer" },
+        "timezoneId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "frequency", "interval", "timezoneId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Owner-isolated appointments for optional cloud backup and sync."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "Owner-isolated reminders for optional cloud backup and sync."
+    },
+    "/users/{userId}/repeatRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/RepeatRule" },
+      "description": "Owner-isolated recurrence rules for optional cloud backup and sync."
+    }
+  }
+}

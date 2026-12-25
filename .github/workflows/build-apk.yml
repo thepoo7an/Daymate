@@ -1,0 +1,109 @@
+name: Build DayMate APK for Samsung A57
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Installable Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses & install required platform
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36" || true
+          sdkmanager "platforms;android-37" || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure .env exists for Secrets plugin
+        run: |
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+      - name: Prepare signing keystore (uses Secrets if provided, otherwise CI debug keystore)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=DayMate CI,O=DayMate,C=IR"
+          fi
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "USE_RELEASE_SIGNING=true" >> $GITHUB_ENV
+          else
+            echo "USE_RELEASE_SIGNING=false" >> $GITHUB_ENV
+          fi
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew || true
+
+      - name: Run unit tests (DayMateUnitTest)
+        run: ./gradlew :app:testDebugUnitTest --tests "com.daymate.app.DayMateUnitTest" --no-daemon
+
+      - name: Build installable APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p dist
+          if [ "$USE_RELEASE_SIGNING" = "true" ]; then
+            ./gradlew :app:assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk dist/DayMate-v1.0.0-SamsungA57.apk
+          else
+            ./gradlew :app:assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk dist/DayMate-v1.0.0-SamsungA57.apk
+          fi
+          ls -lh dist/
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DayMate-v1.0.0-SamsungA57-APK
+          path: dist/DayMate-v1.0.0-SamsungA57.apk
+          retention-days: 90
+
+      - name: Publish APK to GitHub Releases (one-tap download on phone)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: DayMate v1.0.0 (Samsung A57 APK)
+          body: |
+            نسخه آماده نصب **DayMate v1.0.0** برای گوشی **Samsung Galaxy A57**.
+            فایل `DayMate-v1.0.0-SamsungA57.apk` را مستقیماً روی گوشی دانلود و نصب کنید.
+          files: dist/DayMate-v1.0.0-SamsungA57.apk
+          make_latest: "true"

@@ -1,0 +1,138 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptInt(data, key) {
+      return !(key in data) || data[key] is int;
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidOptString(data, 'description', 1000) &&
+        isValidOptString(data, 'location', 240) &&
+        data.startAt is int &&
+        isValidOptInt(data, 'endAt') &&
+        data.timezoneId is string && data.timezoneId.size() >= 1 && data.timezoneId.size() <= 80 &&
+        isValidOptString(data, 'repeatRuleId', 128) &&
+        isValidOptString(data, 'preAlertMinutes', 128) &&
+        data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED'] &&
+        data.revision is int && data.revision >= 0 &&
+        data.createdAtMs is int &&
+        data.updatedAtMs is int &&
+        isValidOptInt(data, 'deletedAtMs') &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidOptString(data, 'description', 1000) &&
+        data.scheduleType in ['ONE_TIME', 'DAILY', 'WEEKLY', 'MONTHLY', 'CUSTOM_WEEKDAYS', 'INTERVAL_MINUTES', 'INTERVAL_HOURS', 'TIME_WINDOW'] &&
+        data.triggerAt is int &&
+        isValidOptInt(data, 'intervalValue') &&
+        isValidOptString(data, 'intervalUnit', 24) &&
+        isValidOptString(data, 'repeatRuleId', 128) &&
+        isValidOptInt(data, 'startAt') &&
+        isValidOptInt(data, 'endAt') &&
+        isValidOptString(data, 'activeDays', 64) &&
+        data.soundId is string && data.soundId.size() >= 1 && data.soundId.size() <= 64 &&
+        data.soundEnabled is bool &&
+        data.vibrationEnabled is bool &&
+        data.enabled is bool &&
+        data.revision is int && data.revision >= 0 &&
+        data.createdAtMs is int &&
+        data.updatedAtMs is int &&
+        isValidOptInt(data, 'deletedAtMs') &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRepeatRule(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.frequency in ['DAILY', 'WEEKLY', 'MONTHLY', 'CUSTOM_WEEKDAYS', 'INTERVAL'] &&
+        data.interval is int && data.interval >= 1 && data.interval <= 36500 &&
+        isValidOptString(data, 'weekDays', 64) &&
+        isValidOptInt(data, 'monthDay') &&
+        isValidOptInt(data, 'startAt') &&
+        isValidOptInt(data, 'endAt') &&
+        data.timezoneId is string && data.timezoneId.size() >= 1 && data.timezoneId.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/appointments/{appointmentId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(appointmentId);
+      allow create: if isOwner(userId) && isValidId(appointmentId) &&
+        incoming().keys().hasAll(['userId', 'title', 'startAt', 'timezoneId', 'status', 'revision', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'location', 'startAt', 'endAt', 'timezoneId', 'repeatRuleId', 'preAlertMinutes', 'status', 'revision', 'createdAtMs', 'updatedAtMs', 'deletedAtMs', 'createdAt', 'updatedAt']) &&
+        isValidAppointment(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(appointmentId) &&
+        isValidAppointment(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'location', 'startAt', 'endAt', 'timezoneId', 'repeatRuleId', 'preAlertMinutes', 'status', 'revision', 'createdAtMs', 'updatedAtMs', 'deletedAtMs', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(appointmentId);
+    }
+
+    match /users/{userId}/reminders/{reminderId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(reminderId);
+      allow create: if isOwner(userId) && isValidId(reminderId) &&
+        incoming().keys().hasAll(['userId', 'title', 'scheduleType', 'triggerAt', 'soundId', 'soundEnabled', 'vibrationEnabled', 'enabled', 'revision', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'description', 'scheduleType', 'triggerAt', 'intervalValue', 'intervalUnit', 'repeatRuleId', 'startAt', 'endAt', 'activeDays', 'soundId', 'soundEnabled', 'vibrationEnabled', 'enabled', 'revision', 'createdAtMs', 'updatedAtMs', 'deletedAtMs', 'createdAt', 'updatedAt']) &&
+        isValidReminder(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(reminderId) &&
+        isValidReminder(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'scheduleType', 'triggerAt', 'intervalValue', 'intervalUnit', 'repeatRuleId', 'startAt', 'endAt', 'activeDays', 'soundId', 'soundEnabled', 'vibrationEnabled', 'enabled', 'revision', 'createdAtMs', 'updatedAtMs', 'deletedAtMs', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(reminderId);
+    }
+
+    match /users/{userId}/repeatRules/{ruleId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(ruleId);
+      allow create: if isOwner(userId) && isValidId(ruleId) &&
+        incoming().keys().hasAll(['userId', 'frequency', 'interval', 'timezoneId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'frequency', 'interval', 'weekDays', 'monthDay', 'startAt', 'endAt', 'timezoneId', 'createdAt', 'updatedAt']) &&
+        isValidRepeatRule(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(ruleId) &&
+        isValidRepeatRule(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['frequency', 'interval', 'weekDays', 'monthDay', 'startAt', 'endAt', 'timezoneId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(ruleId);
+    }
+  }
+}

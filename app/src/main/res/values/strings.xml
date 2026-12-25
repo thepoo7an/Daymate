@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">DayMate</string>
+    <string name="app_title_fa">دِی‌میت</string>
+    <string name="nav_home">خانه</string>
+    <string name="nav_calendar">تقویم</string>
+    <string name="nav_reminders">یادآوری‌ها</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="widget_clock_label">ساعت و تاریخ دِی‌میت</string>
+    <string name="widget_appointments_label">قرارهای امروز دِی‌میت</string>
+    <string name="widget_reminder_label">یادآوری بعدی دِی‌میت</string>
+    <string name="alarm_channel_name">هشدارهای مهم و زنگ‌دار</string>
+    <string name="alarm_channel_desc">پخش مداوم صدای یادآوری تا زمان تأیید یا تعویق</string>
+    <string name="reminder_channel_name">یادآوری‌ها</string>
+    <string name="reminder_channel_desc">اعلان یادآوری‌ها و قرارهای روزانه</string>
+    <string name="sync_channel_name">همگام‌سازی ابری</string>
+    <string name="sync_channel_desc">وضعیت پشتیبان‌گیری و همگام‌سازی اختیاری</string>
+    <string name="action_stop">توقف و تأیید</string>
+    <string name="action_snooze_10">تعویق ۱۰ دقیقه</string>
+    <string name="action_open">باز کردن</string>
+</resources>
