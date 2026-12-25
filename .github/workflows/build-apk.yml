@@ -74,6 +74,7 @@ jobs:
         run: chmod +x ./gradlew || true
 
       - name: Run unit tests (DayMateUnitTest)
+        timeout-minutes: 15
         run: |
           set +e
           ./gradlew :app:testDebugUnitTest --tests "com.daymate.app.DayMateUnitTest" --no-daemon --console=plain > /tmp/gtest.log 2>&1
