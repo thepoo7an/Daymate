@@ -1,5 +1,13 @@
 # DayMate — Release Notes
 
+## Version 1.0.2 (versionCode 3)
+Integrated the latest app update from `main`: refreshed launcher icon and
+background assets, updated UI design/theme and Home/Calendar/Reminders/
+Editor/Settings screens, scheduler and alarm ringing/playback improvements,
+and a smarter time-window recurrence calculation. The 1.0.1 launch-crash fix
+(lazy-guarded Firebase) and the recurrence `startAt` underflow fix are
+preserved on top of the update; full unit-test suite runs in CI.
+
 ## Version 1.0.1 (versionCode 2)
 Hotfix for a launch crash in 1.0.0: constructing the repository eagerly touched
 `FirebaseFirestore.getInstance()`/`Firebase.auth`, which throws when the APK is
