@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/daymate_icon_fg_1798199683316"
+        android:drawable="@drawable/daymate_minimal_icon_1798303812364"
         android:gravity="center" />
 </layer-list>

@@ -24,10 +24,18 @@ import com.daymate.app.domain.usecase.ReminderValidator
 import com.daymate.app.domain.usecase.ValidationResult
 import com.daymate.app.scheduler.AlarmScheduler
 import com.daymate.app.scheduler.RescheduleManager
+import com.daymate.app.scheduler.ScheduleMethod
 import com.daymate.app.widget.WidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.TimeZone
+
+data class SaveReminderResult(
+    val reminder: Reminder,
+    val scheduledAtMs: Long?,
+    val usedExactAlarm: Boolean,
+    val scheduleMethod: ScheduleMethod?
+)
 
 /**
  * Single offline-first repository coordinating Room persistence, AlarmScheduler,
@@ -53,7 +61,7 @@ class DayMateRepository(
 
     val pendingSyncCount: Flow<Int> = db.syncQueueDao().observePendingCount()
 
-    suspend fun saveReminder(reminder: Reminder): Result<Reminder> {
+    suspend fun saveReminder(reminder: Reminder): Result<SaveReminderResult> {
         val validation = ReminderValidator.validateReminder(reminder)
         if (validation is ValidationResult.Invalid) {
             return Result.failure(IllegalArgumentException(validation.messageFa))
@@ -63,6 +71,11 @@ class DayMateRepository(
         val existing = db.reminderDao().getById(reminder.id)
         val nextOccurrence = if (reminder.enabled) {
             RecurrenceCalculator.calculateNextOccurrence(reminder, now)
+                ?: return Result.failure(
+                    IllegalArgumentException(
+                        "زمان انتخاب‌شده گذشته است یا در روزهای فعال قرار ندارد؛ لطفاً تاریخ، ساعت یا روزهای فعال را اصلاح کنید."
+                    )
+                )
         } else null
 
         val prepared = reminder.copy(
@@ -79,55 +92,77 @@ class DayMateRepository(
         scheduler.cancelReminder(prepared.id)
         db.alarmInstanceDao().cancelScheduledForReminder(prepared.id)
 
-        if (prepared.enabled) {
-            val outcome = scheduler.scheduleReminder(prepared, now)
-            if (outcome != null) {
+        val outcome = if (prepared.enabled && nextOccurrence != null) {
+            scheduler.scheduleReminderAt(prepared, nextOccurrence)?.also { scheduled ->
                 db.alarmInstanceDao().insertIgnore(
                     AlarmInstanceEntity(
                         id = UuidGen.newId(),
                         reminderId = prepared.id,
-                        scheduledAt = outcome.scheduledAtMs,
+                        scheduledAt = scheduled.scheduledAtMs,
                         actualTriggeredAt = null,
                         status = AlarmStatus.SCHEDULED.name,
-                        alarmRequestCode = outcome.requestCode,
+                        alarmRequestCode = scheduled.requestCode,
                         createdAt = now
                     )
                 )
             }
-        }
+        } else null
 
         maybeQueueSync("REMINDER", prepared.id, if (existing == null) "CREATE" else "UPDATE")
         WidgetUpdater.refreshAll(context)
-        return Result.success(prepared)
+        return Result.success(
+            SaveReminderResult(
+                reminder = prepared,
+                scheduledAtMs = outcome?.scheduledAtMs,
+                usedExactAlarm = outcome?.usedExactAlarm ?: false,
+                scheduleMethod = outcome?.method
+            )
+        )
     }
 
-    suspend fun toggleReminder(id: String, enabled: Boolean) {
-        val entity = db.reminderDao().getById(id) ?: return
+    suspend fun toggleReminder(id: String, enabled: Boolean): Result<SaveReminderResult> {
+        val entity = db.reminderDao().getById(id)
+            ?: return Result.failure(IllegalArgumentException("یادآوری پیدا نشد."))
         val now = System.currentTimeMillis()
         val domain = entity.toDomain().copy(enabled = enabled, updatedAt = now, revision = entity.revision + 1)
-        val nextAt = if (enabled) RecurrenceCalculator.calculateNextOccurrence(domain, now) else null
+        val nextAt = if (enabled) {
+            RecurrenceCalculator.calculateNextOccurrence(domain, now)
+                ?: return Result.failure(
+                    IllegalArgumentException(
+                        "این یادآوری در گذشته قرار دارد یا بازه آن تمام شده است. لطفاً آن را ویرایش کنید."
+                    )
+                )
+        } else null
+
         val updated = domain.copy(triggerAt = nextAt ?: domain.triggerAt)
         db.reminderDao().upsert(updated.toEntity())
         scheduler.cancelReminder(id)
         db.alarmInstanceDao().cancelScheduledForReminder(id)
-        if (enabled) {
-            val outcome = scheduler.scheduleReminder(updated, now)
-            if (outcome != null) {
+        val outcome = if (enabled && nextAt != null) {
+            scheduler.scheduleReminderAt(updated, nextAt)?.also { scheduled ->
                 db.alarmInstanceDao().insertIgnore(
                     AlarmInstanceEntity(
                         id = UuidGen.newId(),
                         reminderId = id,
-                        scheduledAt = outcome.scheduledAtMs,
+                        scheduledAt = scheduled.scheduledAtMs,
                         actualTriggeredAt = null,
                         status = AlarmStatus.SCHEDULED.name,
-                        alarmRequestCode = outcome.requestCode,
+                        alarmRequestCode = scheduled.requestCode,
                         createdAt = now
                     )
                 )
             }
-        }
+        } else null
         maybeQueueSync("REMINDER", id, "UPDATE")
         WidgetUpdater.refreshAll(context)
+        return Result.success(
+            SaveReminderResult(
+                reminder = updated,
+                scheduledAtMs = outcome?.scheduledAtMs,
+                usedExactAlarm = outcome?.usedExactAlarm ?: false,
+                scheduleMethod = outcome?.method
+            )
+        )
     }
 
     suspend fun snoozeReminder(id: String, minutes: Int) {

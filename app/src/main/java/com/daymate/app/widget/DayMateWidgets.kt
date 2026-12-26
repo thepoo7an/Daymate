@@ -42,9 +42,9 @@ private data class WidgetPalette(val bg: Color, val primary: Color, val text: Co
 private suspend fun resolvePalette(context: Context): WidgetPalette {
     val prefs = UserPreferences(context).current()
     return if (prefs.themeMode == ThemeMode.LIGHT) {
-        WidgetPalette(Color(0xFFFFFFFF), Color(0xFFA16207), Color(0xFF0B1120), Color(0xFF475569))
+        WidgetPalette(Color(0xEBF4FCFE), Color(0xFF0891B2), Color(0xFF062029), Color(0xFF3E6573))
     } else {
-        WidgetPalette(Color(0xFF000000), Color(0xFFF5C451), Color(0xFFF8FAFC), Color(0xFFB3C0D4))
+        WidgetPalette(Color(0xE6061318), Color(0xFF4CE8F8), Color(0xFFF3FCFE), Color(0xFFA7CFD9))
     }
 }
 

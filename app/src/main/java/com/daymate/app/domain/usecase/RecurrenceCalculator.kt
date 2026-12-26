@@ -226,17 +226,30 @@ object RecurrenceCalculator {
         val candidate = nextInterval(start, stepMs, afterEpochMs)
         if (candidate > end) return null
 
-        if (reminder.activeDays.isEmpty()) return candidate
-        val activeSet = reminder.activeDays.toSet()
+        val activeSet = reminder.activeDays.filter { it in 0..6 }.toSet()
+        if (activeSet.isEmpty()) return candidate
+
         var current = candidate
-        var guard = 0
-        while (current <= end && guard < 1000) {
+        var safetyIterations = 0
+        while (current <= end && safetyIterations < 10_000) {
             val cal = Calendar.getInstance(tz).apply { timeInMillis = current }
-            if (toPersianWeekday(cal.get(Calendar.DAY_OF_WEEK)) in activeSet) {
+            val weekday = toPersianWeekday(cal.get(Calendar.DAY_OF_WEEK))
+            if (weekday in activeSet) {
                 return current
             }
-            current += stepMs
-            guard++
+            // Jump to the start of the next local day, then snap forward to the next valid step grid.
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val nextDayStart = cal.timeInMillis
+            current = if (nextDayStart > current) {
+                nextInterval(start, stepMs, nextDayStart - 1L)
+            } else {
+                current + stepMs
+            }
+            safetyIterations++
         }
         return null
     }

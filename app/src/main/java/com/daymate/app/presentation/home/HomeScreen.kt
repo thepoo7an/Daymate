@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,12 +66,14 @@ import com.daymate.app.core.common.PersianDigits
 import com.daymate.app.core.datetime.DayMateTimeFormatter
 import com.daymate.app.core.datetime.GregorianDate
 import com.daymate.app.core.datetime.JalaliDate
+import com.daymate.app.core.design.LocalDayMateGlass
 import com.daymate.app.domain.model.Appointment
 import com.daymate.app.domain.model.CalendarType
 import com.daymate.app.domain.model.Reminder
 import com.daymate.app.domain.model.SystemHealthStatus
 import com.daymate.app.domain.model.UserPrefs
 import com.daymate.app.presentation.components.EmptyStateCard
+import com.daymate.app.presentation.components.GlassPanel
 import com.daymate.app.presentation.components.SectionHeader
 import com.daymate.app.presentation.components.StatusPill
 import kotlinx.coroutines.delay
@@ -116,7 +119,7 @@ fun HomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -150,13 +153,11 @@ fun HomeScreen(
             // Contextual system-health notice only when critical permission is missing
             if (healthStatus != null && !healthStatus.allCriticalReady) {
                 item(key = "health_warning") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenSettingsHealth)
+                    GlassPanel(
+                        shape = RoundedCornerShape(20.dp),
+                        accentBorder = MaterialTheme.colorScheme.error,
+                        onClick = onOpenSettingsHealth,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -173,17 +174,17 @@ fun HomeScreen(
                                 Text(
                                     text = "تنظیم زنگ دقیق و باتری",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "برای اطمینان از به صدا درآمدن هشدارها، مجوزها را بررسی کنید.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             TextButton(onClick = onOpenSettingsHealth) {
-                                Text("بررسی", fontWeight = FontWeight.Bold)
+                                Text("بررسی", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -231,11 +232,10 @@ fun HomeScreen(
                         }
                     }
 
-                    Surface(
+                    GlassPanel(
                         onClick = onOpenVoice,
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(20.dp),
+                        strong = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
@@ -252,7 +252,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -385,52 +385,66 @@ private fun AmoledWatchDialHero(
     val primaryDate = if (calendarType == CalendarType.JALALI) todayJalali.formatLong() else todayGregorian.formatLong()
     val altDate = if (calendarType == CalendarType.JALALI) todayGregorian.formatLong() else todayJalali.formatLong()
 
+    val glass = LocalDayMateGlass.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val borderColor = MaterialTheme.colorScheme.outline
+    val secondaryColor = MaterialTheme.colorScheme.secondary
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val bgColor = MaterialTheme.colorScheme.background
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(bgColor)
+            .background(Color.Transparent)
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // Subtle warm greeting pill
+            // Frosted turquoise greeting glass pill
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f))
+                color = glass.surfaceTop,
+                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.42f))
             ) {
                 Text(
                     text = "$greeting • ${todayJalali.weekdayName()}",
                     style = MaterialTheme.typography.titleMedium,
                     color = primaryColor,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
-            // Luxury Swiss Watch Bezel + Sweeping Seconds Arc on pure #000000 AMOLED
+            // Frosted Crystal Turquoise Watch Bezel + Sweeping Seconds Arc
             Box(
-                modifier = Modifier.size(252.dp),
+                modifier = Modifier.size(258.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val outerRadius = size.minDimension / 2f - 8.dp.toPx()
 
-                    // Soft warm radial aura behind dial while keeping outer frame true AMOLED black
+                    // Smoked translucent glass dial disc catching ambient turquoise light
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                glass.surfaceStrongTop,
+                                glass.surfaceBottom
+                            ),
+                            startY = center.y - outerRadius,
+                            endY = center.y + outerRadius
+                        ),
+                        radius = outerRadius,
+                        center = center
+                    )
+
+                    // Inner soft turquoise aura
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                primaryColor.copy(alpha = 0.14f),
-                                primaryColor.copy(alpha = 0.03f),
-                                bgColor
+                                primaryColor.copy(alpha = 0.16f),
+                                secondaryColor.copy(alpha = 0.05f),
+                                Color.Transparent
                             ),
                             center = center,
                             radius = outerRadius
@@ -439,15 +453,20 @@ private fun AmoledWatchDialHero(
                         center = center
                     )
 
-                    // Base ring
+                    // Luminous glass rim border
                     drawCircle(
-                        color = borderColor.copy(alpha = 0.55f),
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                glass.borderTop,
+                                glass.borderBottom
+                            )
+                        ),
                         radius = outerRadius,
                         center = center,
-                        style = Stroke(width = 2.dp.toPx())
+                        style = Stroke(width = 1.6.dp.toPx())
                     )
 
-                    // 60 watchmaker tick marks (bold every 5s / hour index)
+                    // 60 precision watchmaker tick marks
                     for (i in 0 until 60) {
                         val angleRad = ((i * 6.0) - 90.0) * PI / 180.0
                         val isMajor = i % 5 == 0
@@ -459,9 +478,9 @@ private fun AmoledWatchDialHero(
                         val ey = center.y + sin(angleRad).toFloat() * tickEndR
                         drawLine(
                             color = when {
-                                i <= second -> primaryColor.copy(alpha = if (isMajor) 0.95f else 0.55f)
+                                i <= second -> primaryColor.copy(alpha = if (isMajor) 0.98f else 0.58f)
                                 isMajor -> mutedColor.copy(alpha = 0.45f)
-                                else -> borderColor.copy(alpha = 0.45f)
+                                else -> glass.borderBottom.copy(alpha = 0.9f)
                             },
                             start = Offset(sx, sy),
                             end = Offset(ex, ey),
@@ -470,7 +489,7 @@ private fun AmoledWatchDialHero(
                         )
                     }
 
-                    // Glowing sweeping champagne-gold seconds arc
+                    // Glowing sweeping light-turquoise seconds arc
                     val sweepAngle = (second / 60f) * 360f
                     val arcRadius = outerRadius - 1.dp.toPx()
                     drawArc(
@@ -535,11 +554,11 @@ private fun NextUpSpotlightCard(
         else -> "${PersianDigits.toPersian((diffMinutes / 1440L).toInt())} روز دیگر"
     }
 
-    Surface(
+    GlassPanel(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(22.dp),
+        strong = true,
+        accentBorder = MaterialTheme.colorScheme.primary,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -594,11 +613,9 @@ private fun HomeAppointmentRow(
     is24Hour: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
+    GlassPanel(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -660,11 +677,9 @@ private fun HomeReminderRow(
     prefs: UserPrefs,
     onClick: () -> Unit
 ) {
-    Surface(
+    GlassPanel(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

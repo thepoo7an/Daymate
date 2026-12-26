@@ -9,12 +9,20 @@ import com.daymate.app.core.common.DayMateLogger
 import com.daymate.app.core.permissions.PermissionHelper
 import com.daymate.app.domain.model.Reminder
 import com.daymate.app.domain.usecase.RecurrenceCalculator
+import com.example.MainActivity
 import kotlin.math.abs
+
+enum class ScheduleMethod {
+    ALARM_CLOCK,
+    EXACT,
+    INEXACT_FALLBACK
+}
 
 data class ScheduleOutcome(
     val scheduledAtMs: Long,
     val requestCode: Int,
-    val usedExactAlarm: Boolean
+    val usedExactAlarm: Boolean,
+    val method: ScheduleMethod = if (usedExactAlarm) ScheduleMethod.EXACT else ScheduleMethod.INEXACT_FALLBACK
 )
 
 class AlarmScheduler(private val context: Context) {
@@ -28,11 +36,26 @@ class AlarmScheduler(private val context: Context) {
      */
     fun requestCodeFor(reminderId: String): Int = abs(reminderId.hashCode()).coerceAtLeast(1)
 
+    fun snoozeRequestCodeFor(reminderId: String): Int =
+        abs("${reminderId}_snooze".hashCode()).coerceAtLeast(1)
+
     fun preAlertRequestCode(appointmentId: String, minutesBefore: Int): Int =
         abs("${appointmentId}_pre_$minutesBefore".hashCode()).coerceAtLeast(1)
 
     fun scheduleReminder(reminder: Reminder, nowMs: Long = System.currentTimeMillis()): ScheduleOutcome? {
         val nextAt = RecurrenceCalculator.calculateNextOccurrence(reminder, nowMs) ?: run {
+            cancelReminder(reminder.id)
+            return null
+        }
+        return scheduleReminderAt(reminder, nextAt)
+    }
+
+    /**
+     * Schedules a reminder at an already-computed [scheduledAtMs] timestamp to avoid
+     * duplicate RecurrenceCalculator calls and time-boundary skew.
+     */
+    fun scheduleReminderAt(reminder: Reminder, scheduledAtMs: Long): ScheduleOutcome? {
+        if (!reminder.enabled || reminder.deletedAt != null) {
             cancelReminder(reminder.id)
             return null
         }
@@ -42,7 +65,7 @@ class AlarmScheduler(private val context: Context) {
             description = reminder.description,
             soundEnabled = reminder.soundEnabled,
             vibrationEnabled = reminder.vibrationEnabled,
-            scheduledAtMs = nextAt,
+            scheduledAtMs = scheduledAtMs,
             requestCode = requestCodeFor(reminder.id),
             isSnooze = false
         )
@@ -58,7 +81,6 @@ class AlarmScheduler(private val context: Context) {
         nowMs: Long = System.currentTimeMillis()
     ): ScheduleOutcome? {
         val targetMs = RecurrenceCalculator.calculateSnoozeTime(nowMs, snoozeMinutes)
-        val snoozeCode = abs("${reminderId}_snooze".hashCode()).coerceAtLeast(1)
         return scheduleAt(
             reminderId = reminderId,
             title = title,
@@ -66,7 +88,7 @@ class AlarmScheduler(private val context: Context) {
             soundEnabled = soundEnabled,
             vibrationEnabled = vibrationEnabled,
             scheduledAtMs = targetMs,
-            requestCode = snoozeCode,
+            requestCode = snoozeRequestCodeFor(reminderId),
             isSnooze = true
         )
     }
@@ -120,41 +142,67 @@ class AlarmScheduler(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val showIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("target_tab", "reminders")
+        }
+        val showPi = PendingIntent.getActivity(
+            context,
+            requestCode,
+            showIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val canExact = PermissionHelper.hasExactAlarmPermission(context)
-        val usedExact = try {
-            if (canExact) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
-                } else {
-                    am.setExact(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
+        val method: ScheduleMethod = if (canExact) {
+            try {
+                // setAlarmClock is Android's highest-reliability alarm API: exempt from Doze
+                // batching and aggressive Samsung One UI background throttling.
+                val info = AlarmManager.AlarmClockInfo(scheduledAtMs, showPi)
+                am.setAlarmClock(info, pi)
+                ScheduleMethod.ALARM_CLOCK
+            } catch (e: Exception) {
+                DayMateLogger.warn("Scheduler", "alarm_clock_failed_trying_exact", throwable = e)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
+                    } else {
+                        am.setExact(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
+                    }
+                    ScheduleMethod.EXACT
+                } catch (se: SecurityException) {
+                    DayMateLogger.warn("Scheduler", "exact_alarm_denied_fallback", throwable = se)
+                    scheduleInexactFallback(am, scheduledAtMs, pi)
+                    ScheduleMethod.INEXACT_FALLBACK
                 }
-                true
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
-                } else {
-                    am.set(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
-                }
-                false
             }
-        } catch (se: SecurityException) {
-            DayMateLogger.warn("Scheduler", "exact_alarm_denied_fallback", throwable = se)
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
-            false
+        } else {
+            DayMateLogger.warn("Scheduler", "exact_permission_missing_inexact_fallback")
+            scheduleInexactFallback(am, scheduledAtMs, pi)
+            ScheduleMethod.INEXACT_FALLBACK
         }
 
+        val usedExact = method == ScheduleMethod.ALARM_CLOCK || method == ScheduleMethod.EXACT
         DayMateLogger.info(
             "Scheduler",
             "alarm_scheduled",
-            "exact=$usedExact snooze=$isSnooze req=$requestCode"
+            "method=${method.name} exact=$usedExact snooze=$isSnooze req=$requestCode at=$scheduledAtMs"
         )
-        return ScheduleOutcome(scheduledAtMs, requestCode, usedExact)
+        return ScheduleOutcome(scheduledAtMs, requestCode, usedExact, method)
+    }
+
+    private fun scheduleInexactFallback(am: AlarmManager, scheduledAtMs: Long, pi: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
+        } else {
+            am.set(AlarmManager.RTC_WAKEUP, scheduledAtMs, pi)
+        }
     }
 
     fun cancelReminder(reminderId: String) {
         val am = alarmManager ?: return
         val intent = Intent(context, AlarmReceiver::class.java).apply { action = ACTION_TRIGGER_ALARM }
-        listOf(requestCodeFor(reminderId), abs("${reminderId}_snooze".hashCode()).coerceAtLeast(1)).forEach { code ->
+        listOf(requestCodeFor(reminderId), snoozeRequestCodeFor(reminderId)).forEach { code ->
             val pi = PendingIntent.getBroadcast(
                 context,
                 code,
