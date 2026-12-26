@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +57,8 @@ import com.daymate.app.domain.model.CalendarType
 import com.daymate.app.domain.model.Reminder
 import com.daymate.app.domain.model.UserPrefs
 import com.daymate.app.presentation.components.EmptyStateCard
+import com.daymate.app.presentation.components.GlassPanel
+import com.daymate.app.presentation.components.IosSegmentedControl
 import com.daymate.app.presentation.components.SectionHeader
 
 private enum class CalendarViewMode(val labelFa: String) {
@@ -100,7 +103,7 @@ fun CalendarScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -118,40 +121,10 @@ fun CalendarScreen(
                 ) {
                     Text(
                         text = "تقویم",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
+                        style = MaterialTheme.typography.displayMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = useJalali,
-                            onClick = { onToggleCalendarType(CalendarType.JALALI) },
-                            label = { Text("شمسی") },
-                            modifier = Modifier.testTag("calendar_mode_jalali")
-                        )
-                        FilterChip(
-                            selected = !useJalali,
-                            onClick = { onToggleCalendarType(CalendarType.GREGORIAN) },
-                            label = { Text("میلادی") },
-                            modifier = Modifier.testTag("calendar_mode_gregorian")
-                        )
-                    }
-                }
-            }
-
-            item(key = "view_mode_chips") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CalendarViewMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = viewMode == mode,
-                            onClick = { viewMode = mode },
-                            label = { Text(mode.labelFa) },
-                            modifier = Modifier.testTag("calendar_view_${mode.name.lowercase()}")
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
                     TextButton(
                         onClick = {
                             val t = JalaliDate.today()
@@ -159,18 +132,42 @@ fun CalendarScreen(
                             displayedMonth = JalaliDate(t.year, t.month, 1)
                         }
                     ) {
-                        Icon(Icons.Filled.Today, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Today,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text("امروز")
+                        Text("امروز", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
+            item(key = "calendar_type_segmented") {
+                IosSegmentedControl(
+                    options = listOf(CalendarType.JALALI, CalendarType.GREGORIAN),
+                    selectedOption = prefs.calendarType,
+                    labelProvider = { if (it == CalendarType.JALALI) "شمسی" else "میلادی" },
+                    onSelect = onToggleCalendarType,
+                    modifier = Modifier.testTag("calendar_type_segmented")
+                )
+            }
+
+            item(key = "view_mode_chips") {
+                IosSegmentedControl(
+                    options = CalendarViewMode.entries,
+                    selectedOption = viewMode,
+                    labelProvider = { it.labelFa },
+                    onSelect = { viewMode = it },
+                    modifier = Modifier.testTag("calendar_view_segmented")
+                )
+            }
+
             item(key = "calendar_grid") {
-                Surface(
+                GlassPanel(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    strong = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -352,11 +349,9 @@ fun CalendarScreen(
                 }
             } else {
                 items(selectedDayAppointments, key = { "cal_appt_${it.id}" }) { appt ->
-                    Surface(
+                    GlassPanel(
                         onClick = { onAppointmentClick(appt) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -381,11 +376,9 @@ fun CalendarScreen(
                 }
 
                 items(selectedDayReminders, key = { "cal_rem_${it.id}" }) { rem ->
-                    Surface(
+                    GlassPanel(
                         onClick = { onReminderClick(rem) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

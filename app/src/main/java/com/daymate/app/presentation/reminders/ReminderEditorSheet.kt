@@ -1,5 +1,9 @@
 package com.daymate.app.presentation.reminders
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,22 +17,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,13 +47,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.daymate.app.core.common.UuidGen
 import com.daymate.app.core.datetime.DayMateTimeFormatter
 import com.daymate.app.core.datetime.JalaliCalendarEngine
 import com.daymate.app.core.datetime.JalaliDate
+import com.daymate.app.core.permissions.PermissionHelper
 import com.daymate.app.domain.model.IntervalUnit
 import com.daymate.app.domain.model.Reminder
 import com.daymate.app.domain.model.ScheduleType
@@ -57,13 +73,47 @@ fun ReminderEditorSheet(
     existing: Reminder?,
     onDismiss: () -> Unit,
     onSave: (Reminder) -> Unit,
-    onDelete: ((String) -> Unit)? = null
+    onDelete: ((String) -> Unit)? = null,
+    onPermissionChanged: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val draftId = remember(existing) { existing?.id ?: UuidGen.newId() }
     val initialCal = remember(existing) {
         Calendar.getInstance().apply {
-            timeInMillis = existing?.triggerAt ?: (System.currentTimeMillis() + 10 * 60_000L)
+            timeInMillis = existing?.startAt
+                ?: existing?.triggerAt
+                ?: (System.currentTimeMillis() + 10 * 60_000L)
         }
+    }
+    val initialEndCal = remember(existing) {
+        Calendar.getInstance().apply {
+            timeInMillis = existing?.endAt ?: (initialCal.timeInMillis + 4 * 3_600_000L)
+        }
+    }
+
+    var notificationsGranted by remember { mutableStateOf(PermissionHelper.hasNotificationPermission(context)) }
+    var exactAlarmsGranted by remember { mutableStateOf(PermissionHelper.hasExactAlarmPermission(context)) }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted
+        onPermissionChanged()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsGranted = PermissionHelper.hasNotificationPermission(context)
+                exactAlarmsGranted = PermissionHelper.hasExactAlarmPermission(context)
+                onPermissionChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
@@ -71,31 +121,54 @@ fun ReminderEditorSheet(
     var scheduleType by remember(existing) { mutableStateOf(existing?.scheduleType ?: ScheduleType.ONE_TIME) }
     var date by remember(existing) {
         mutableStateOf(
-            if (existing != null) JalaliDate.fromEpochMillis(existing.triggerAt) else JalaliDate.today()
+            if (existing != null) JalaliDate.fromEpochMillis(existing.startAt ?: existing.triggerAt) else JalaliDate.today()
         )
     }
     var hour by remember(existing) { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
     var minute by remember(existing) { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
-    var intervalValue by remember(existing) { mutableIntStateOf(existing?.intervalValue ?: 15) }
+    var endHour by remember(existing) { mutableIntStateOf(initialEndCal.get(Calendar.HOUR_OF_DAY)) }
+    var endMinute by remember(existing) { mutableIntStateOf(initialEndCal.get(Calendar.MINUTE)) }
+    var intervalValue by remember(existing) { mutableIntStateOf(existing?.intervalValue ?: 30) }
     var intervalUnit by remember(existing) { mutableStateOf(existing?.intervalUnit ?: IntervalUnit.MINUTES) }
-    var activeDays by remember(existing) { mutableStateOf(existing?.activeDays?.toSet() ?: setOf(0, 1, 2, 3, 4)) }
+    // Default to ALL 7 days so Thursday and Friday are never silently skipped.
+    var activeDays by remember(existing) {
+        mutableStateOf(
+            existing?.activeDays?.takeIf { it.isNotEmpty() }?.toSet() ?: setOf(0, 1, 2, 3, 4, 5, 6)
+        )
+    }
     var soundEnabled by remember(existing) { mutableStateOf(existing?.soundEnabled ?: true) }
     var vibrationEnabled by remember(existing) { mutableStateOf(existing?.vibrationEnabled ?: true) }
     var enabled by remember(existing) { mutableStateOf(existing?.enabled ?: true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val tzId = TimeZone.getDefault().id
+    val isOvernightWindow = remember(scheduleType, date, hour, minute, endHour, endMinute) {
+        if (scheduleType != ScheduleType.TIME_WINDOW) false
+        else {
+            val s = JalaliCalendarEngine.toEpochMillis(date, hour, minute, 0, tzId)
+            val e = JalaliCalendarEngine.toEpochMillis(date, endHour, endMinute, 0, tzId)
+            e <= s
+        }
+    }
+
     val candidateReminder = remember(
-        title, description, scheduleType, date, hour, minute, intervalValue, intervalUnit, activeDays, soundEnabled, vibrationEnabled, enabled
+        draftId, title, description, scheduleType, date, hour, minute, endHour, endMinute,
+        intervalValue, intervalUnit, activeDays, soundEnabled, vibrationEnabled, enabled
     ) {
-        val triggerMs = JalaliCalendarEngine.toEpochMillis(date, hour, minute, 0, tzId)
+        val startMs = JalaliCalendarEngine.toEpochMillis(date, hour, minute, 0, tzId)
+        val rawEndMs = JalaliCalendarEngine.toEpochMillis(date, endHour, endMinute, 0, tzId)
+        val endMs = if (rawEndMs <= startMs) {
+            JalaliCalendarEngine.toEpochMillis(date.plusDays(1), endHour, endMinute, 0, tzId)
+        } else {
+            rawEndMs
+        }
         val now = System.currentTimeMillis()
         Reminder(
-            id = existing?.id ?: UuidGen.newId(),
+            id = draftId,
             title = title.trim(),
             description = description.trim(),
             scheduleType = scheduleType,
-            triggerAt = triggerMs,
+            triggerAt = startMs,
             intervalValue = when (scheduleType) {
                 ScheduleType.INTERVAL_MINUTES, ScheduleType.INTERVAL_HOURS, ScheduleType.TIME_WINDOW -> intervalValue
                 else -> null
@@ -106,9 +179,11 @@ fun ReminderEditorSheet(
                 ScheduleType.TIME_WINDOW -> intervalUnit
                 else -> null
             },
-            startAt = if (scheduleType == ScheduleType.TIME_WINDOW) triggerMs else null,
-            endAt = if (scheduleType == ScheduleType.TIME_WINDOW) triggerMs + 8 * 3_600_000L else null,
-            activeDays = if (scheduleType == ScheduleType.CUSTOM_WEEKDAYS || scheduleType == ScheduleType.TIME_WINDOW) activeDays.sorted() else emptyList(),
+            startAt = if (scheduleType == ScheduleType.TIME_WINDOW) startMs else null,
+            endAt = if (scheduleType == ScheduleType.TIME_WINDOW) endMs else null,
+            activeDays = if (scheduleType == ScheduleType.CUSTOM_WEEKDAYS || scheduleType == ScheduleType.TIME_WINDOW) {
+                activeDays.sorted()
+            } else emptyList(),
             soundEnabled = soundEnabled,
             vibrationEnabled = vibrationEnabled,
             enabled = enabled,
@@ -154,6 +229,54 @@ fun ReminderEditorSheet(
                 }
             }
 
+            if (!notificationsGranted || !exactAlarmsGranted) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Warning,
+                                contentDescription = "هشدار مجوزها",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = "برای زنگ‌خوردن مطمئن، مجوزهای زیر لازم است:",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            OutlinedButton(
+                                onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                modifier = Modifier.fillMaxWidth().testTag("grant_notifications_inline_btn")
+                            ) {
+                                Text("فعال‌سازی مجوز اعلان‌ها")
+                            }
+                        }
+                        if (!exactAlarmsGranted) {
+                            OutlinedButton(
+                                onClick = { PermissionHelper.openExactAlarmSettings(context) },
+                                modifier = Modifier.fillMaxWidth().testTag("grant_exact_alarm_inline_btn")
+                            ) {
+                                Text("فعال‌سازی مجوز زنگ دقیق")
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it; errorMsg = null },
@@ -180,6 +303,7 @@ fun ReminderEditorSheet(
                         selected = scheduleType == st,
                         onClick = {
                             scheduleType = st
+                            errorMsg = null
                             if (st == ScheduleType.INTERVAL_HOURS) intervalValue = intervalValue.coerceIn(1, 24)
                             if (st == ScheduleType.INTERVAL_MINUTES) intervalValue = intervalValue.coerceIn(1, 180)
                         },
@@ -191,31 +315,57 @@ fun ReminderEditorSheet(
 
             if (scheduleType == ScheduleType.INTERVAL_MINUTES) {
                 Text(
-                    text = "یادآوری دقیقه‌ای تحت محدودیت Doze و صرفه‌جویی باتری اندروید قرار دارد و دقت دقیقه‌به‌دقیقه در همه وضعیت‌ها تضمین نمی‌شود.",
+                    text = "یادآوری دقیقه‌ای در صورت خاموش بودن مجوز «زنگ دقیق» یا فعال بودن محدودیت باتری سامسونگ ممکن است با تأخیر اجرا شود.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+
+            if (scheduleType == ScheduleType.TIME_WINDOW) {
+                Text("واحد فاصله تکرار در بازه زمانی", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = intervalUnit == IntervalUnit.MINUTES,
+                        onClick = {
+                            intervalUnit = IntervalUnit.MINUTES
+                            intervalValue = intervalValue.coerceIn(1, 180)
+                        },
+                        label = { Text("دقیقه") },
+                        modifier = Modifier.testTag("window_unit_minutes")
+                    )
+                    FilterChip(
+                        selected = intervalUnit == IntervalUnit.HOURS,
+                        onClick = {
+                            intervalUnit = IntervalUnit.HOURS
+                            intervalValue = intervalValue.coerceIn(1, 24)
+                        },
+                        label = { Text("ساعت") },
+                        modifier = Modifier.testTag("window_unit_hours")
+                    )
+                }
             }
 
             if (scheduleType == ScheduleType.INTERVAL_MINUTES ||
                 scheduleType == ScheduleType.INTERVAL_HOURS ||
                 scheduleType == ScheduleType.TIME_WINDOW
             ) {
+                val isHours = scheduleType == ScheduleType.INTERVAL_HOURS ||
+                    (scheduleType == ScheduleType.TIME_WINDOW && intervalUnit == IntervalUnit.HOURS)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center
                 ) {
                     NumberStepperField(
-                        label = if (scheduleType == ScheduleType.INTERVAL_HOURS) "فاصله (ساعت)" else "فاصله (دقیقه)",
+                        label = if (isHours) "فاصله (ساعت)" else "فاصله (دقیقه)",
                         value = intervalValue,
                         min = 1,
-                        max = if (scheduleType == ScheduleType.INTERVAL_HOURS) 168 else 180,
-                        onValueChange = { intervalValue = it }
+                        max = if (isHours) 168 else 180,
+                        onValueChange = { intervalValue = it; errorMsg = null }
                     )
                 }
             }
 
-            if (scheduleType == ScheduleType.CUSTOM_WEEKDAYS) {
+            if (scheduleType == ScheduleType.CUSTOM_WEEKDAYS || scheduleType == ScheduleType.TIME_WINDOW) {
                 Text("روزهای فعال هفته", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     JalaliDate.WEEKDAY_SHORT.forEachIndexed { idx, label ->
@@ -223,6 +373,7 @@ fun ReminderEditorSheet(
                             selected = idx in activeDays,
                             onClick = {
                                 activeDays = if (idx in activeDays) activeDays - idx else activeDays + idx
+                                errorMsg = null
                             },
                             label = { Text(label) }
                         )
@@ -235,29 +386,88 @@ fun ReminderEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { date = date.plusDays(-1) }) { Text("روز قبل") }
+                TextButton(onClick = { date = date.plusDays(-1); errorMsg = null }) { Text("روز قبل") }
                 Text(
                     text = "${date.weekdayName()}، ${date.formatLong()}",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                TextButton(onClick = { date = date.plusDays(1) }) { Text("روز بعد") }
+                TextButton(onClick = { date = date.plusDays(1); errorMsg = null }) { Text("روز بعد") }
             }
 
+            if (scheduleType == ScheduleType.TIME_WINDOW) {
+                Text("زمان شروع بازه", style = MaterialTheme.typography.labelLarge)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                NumberStepperField("ساعت", hour, 0, 23, { hour = it })
-                NumberStepperField("دقیقه", minute, 0, 59, { minute = it })
+                NumberStepperField("ساعت", hour, 0, 23, { hour = it; errorMsg = null })
+                NumberStepperField("دقیقه", minute, 0, 59, { minute = it; errorMsg = null })
             }
 
-            if (previewNext != null) {
+            if (scheduleType == ScheduleType.TIME_WINDOW) {
                 Text(
-                    text = "نوبت بعدی: ${DayMateTimeFormatter.formatDateTime(previewNext, useJalali = true, is24Hour = true)}",
+                    text = if (isOvernightWindow) "زمان پایان بازه (روز بعد)" else "زمان پایان بازه",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = if (isOvernightWindow) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    NumberStepperField("ساعت پایان", endHour, 0, 23, { endHour = it; errorMsg = null })
+                    NumberStepperField("دقیقه پایان", endMinute, 0, 59, { endMinute = it; errorMsg = null })
+                }
+            }
+
+            // Explicit scheduling preview or clear blocker error
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (enabled && previewNext == null) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (enabled && previewNext == null) Icons.Filled.Warning else Icons.Filled.AlarmOn,
+                        contentDescription = null,
+                        tint = if (enabled && previewNext == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                    )
+                    Text(
+                        text = when {
+                            !enabled -> "این یادآوری غیرفعال ذخیره خواهد شد."
+                            previewNext != null -> "نوبت بعدی زنگ: ${DayMateTimeFormatter.formatDateTime(previewNext, useJalali = true, is24Hour = true)}"
+                            else -> "زمان انتخاب‌شده گذشته است یا در روزهای فعال قرار ندارد؛ هیچ هشداری زمان‌بندی نمی‌شود!"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (enabled && previewNext == null) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+
+            if (existing != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("فعال بودن یادآوری", style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it; errorMsg = null })
+                }
             }
 
             Row(
@@ -288,6 +498,16 @@ fun ReminderEditorSheet(
                         errorMsg = "لطفاً عنوان یادآوری را وارد کنید."
                         return@Button
                     }
+                    if ((scheduleType == ScheduleType.CUSTOM_WEEKDAYS || scheduleType == ScheduleType.TIME_WINDOW) && activeDays.isEmpty()) {
+                        errorMsg = "لطفاً حداقل یک روز از هفته را انتخاب کنید."
+                        return@Button
+                    }
+                    val currentNext = RecurrenceCalculator.calculateNextOccurrence(candidateReminder, System.currentTimeMillis())
+                    if (enabled && currentNext == null) {
+                        errorMsg = "زمان انتخاب‌شده گذشته است یا در روزهای فعال قرار ندارد؛ لطفاً ساعت/تاریخ را جلوتر ببرید."
+                        return@Button
+                    }
+                    onPermissionChanged()
                     onSave(candidateReminder)
                     onDismiss()
                 },

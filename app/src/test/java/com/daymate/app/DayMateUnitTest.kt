@@ -149,4 +149,49 @@ class DayMateUnitTest {
         assertEquals(ScheduleType.INTERVAL_HOURS, (interval as VoiceIntentResult.CreateReminder).scheduleType)
         assertEquals(2, interval.intervalValue)
     }
+
+    @Test
+    fun recurrence_timeWindow_includesThursdayFridayAndSkipsExcludedDays() {
+        val tz = TimeZone.getTimeZone("Asia/Tehran")
+        // 2026-06-04 is Thursday (Persian index 5)
+        val thursdayStart = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.JUNE, 4, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val saturdayEnd = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.JUNE, 6, 17, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        // All 7 days active -> fires right at start on Thursday
+        val allDaysWindow = Reminder(
+            id = "tw1",
+            title = "آب",
+            scheduleType = ScheduleType.TIME_WINDOW,
+            triggerAt = thursdayStart,
+            startAt = thursdayStart,
+            endAt = saturdayEnd,
+            intervalValue = 1,
+            intervalUnit = com.daymate.app.domain.model.IntervalUnit.MINUTES,
+            activeDays = listOf(0, 1, 2, 3, 4, 5, 6),
+            createdAt = thursdayStart,
+            updatedAt = thursdayStart
+        )
+        assertEquals(
+            thursdayStart,
+            RecurrenceCalculator.calculateNextOccurrence(allDaysWindow, thursdayStart - 60_000L, "Asia/Tehran")
+        )
+
+        // Sat-Wed only with 1-minute interval -> MUST jump cleanly over Thu & Fri (>1000 min) to Saturday 00:00
+        val satWedOnly = allDaysWindow.copy(activeDays = listOf(0, 1, 2, 3, 4))
+        val jumped = RecurrenceCalculator.calculateNextOccurrence(satWedOnly, thursdayStart - 60_000L, "Asia/Tehran")
+        assertNotNull(jumped)
+        val jumpedCal = Calendar.getInstance(tz).apply { timeInMillis = jumped!! }
+        assertEquals(6, jumpedCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(0, jumpedCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, jumpedCal.get(Calendar.MINUTE))
+
+        // Past end boundary returns null
+        assertNull(RecurrenceCalculator.calculateNextOccurrence(allDaysWindow, saturdayEnd + 1_000L, "Asia/Tehran"))
+    }
 }

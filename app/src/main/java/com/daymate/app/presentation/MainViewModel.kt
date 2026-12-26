@@ -83,12 +83,24 @@ class MainViewModel(
     fun saveReminder(reminder: Reminder) {
         viewModelScope.launch {
             val result = container.repository.saveReminder(reminder)
-            result.onSuccess { saved ->
-                val msg = if (saved.enabled) {
-                    val t = DayMateTimeFormatter.formatTime(saved.triggerAt, uiState.value.prefs.is24HourClock)
-                    "یادآوری ذخیره و برای ساعت $t زمان‌بندی شد."
-                } else {
-                    "یادآوری ذخیره شد (غیرفعال)."
+            result.onSuccess { res ->
+                val saved = res.reminder
+                val notificationsOk = _healthStatus.value?.notificationsGranted ?: true
+                val msg = when {
+                    !saved.enabled -> "یادآوری ذخیره شد (غیرفعال)."
+                    res.scheduledAtMs == null -> "⚠️ یادآوری ذخیره شد اما زمان‌بندی آلارم در سیستم انجام نشد."
+                    !notificationsOk -> {
+                        val t = DayMateTimeFormatter.formatDateTime(res.scheduledAtMs, useJalali = true, is24Hour = uiState.value.prefs.is24HourClock)
+                        "⚠️ تنظیم شد ($t)، اما مجوز اعلان‌ها خاموش است! آن را از تنظیمات فعال کنید."
+                    }
+                    !res.usedExactAlarm -> {
+                        val t = DayMateTimeFormatter.formatDateTime(res.scheduledAtMs, useJalali = true, is24Hour = uiState.value.prefs.is24HourClock)
+                        "⚠️ تنظیم شد ($t)، اما مجوز زنگ دقیق خاموش است و ممکن است با تأخیر زنگ بزند."
+                    }
+                    else -> {
+                        val t = DayMateTimeFormatter.formatDateTime(res.scheduledAtMs, useJalali = true, is24Hour = uiState.value.prefs.is24HourClock)
+                        "یادآوری برای $t با زنگ دقیق تنظیم شد."
+                    }
                 }
                 _events.tryEmit(msg)
             }.onFailure { err ->
@@ -99,8 +111,24 @@ class MainViewModel(
 
     fun toggleReminder(id: String, enabled: Boolean) {
         viewModelScope.launch {
-            container.repository.toggleReminder(id, enabled)
-            _events.tryEmit(if (enabled) "یادآوری فعال شد." else "یادآوری غیرفعال شد.")
+            val result = container.repository.toggleReminder(id, enabled)
+            result.onSuccess { res ->
+                val msg = when {
+                    !enabled -> "یادآوری غیرفعال شد."
+                    res.scheduledAtMs == null -> "⚠️ یادآوری فعال شد اما زمان‌بندی در سیستم انجام نشد."
+                    !res.usedExactAlarm -> {
+                        val t = DayMateTimeFormatter.formatTime(res.scheduledAtMs, uiState.value.prefs.is24HourClock)
+                        "⚠️ فعال شد ($t) — مجوز زنگ دقیق خاموش است."
+                    }
+                    else -> {
+                        val t = DayMateTimeFormatter.formatTime(res.scheduledAtMs, uiState.value.prefs.is24HourClock)
+                        "یادآوری برای ساعت $t فعال شد."
+                    }
+                }
+                _events.tryEmit(msg)
+            }.onFailure { err ->
+                _events.tryEmit(err.localizedMessage ?: "امکان فعال‌سازی این یادآوری وجود ندارد.")
+            }
         }
     }
 
@@ -190,22 +218,42 @@ class MainViewModel(
 
     fun triggerTestRing(context: Context) {
         val prefs = uiState.value.prefs
+        val testId = "test_${System.currentTimeMillis()}"
+        val testTitle = "آزمایش زنگ دِی‌میت"
+        val testDesc = "این هشدار تا زمان زدن دکمه توقف ادامه خواهد داشت."
         val intent = Intent(context, AlarmPlaybackService::class.java).apply {
             action = AlarmPlaybackService.ACTION_START_ALERT
-            putExtra(AlarmScheduler.EXTRA_REMINDER_ID, "test_${System.currentTimeMillis()}")
-            putExtra(AlarmScheduler.EXTRA_TITLE, "آزمایش زنگ دِی‌میت")
-            putExtra(AlarmScheduler.EXTRA_DESCRIPTION, "این هشدار تا زمان زدن دکمه توقف ادامه خواهد داشت.")
+            putExtra(AlarmScheduler.EXTRA_REMINDER_ID, testId)
+            putExtra(AlarmScheduler.EXTRA_TITLE, testTitle)
+            putExtra(AlarmScheduler.EXTRA_DESCRIPTION, testDesc)
             putExtra(AlarmScheduler.EXTRA_SOUND_ENABLED, true)
             putExtra(AlarmScheduler.EXTRA_VIBRATION_ENABLED, prefs.vibrationEnabled)
         }
-        ContextCompat.startForegroundService(context, intent)
+        runCatching {
+            ContextCompat.startForegroundService(context, intent)
+        }.onFailure {
+            com.daymate.app.scheduler.AlarmReceiver.postFallbackNotification(
+                context = context,
+                reminderId = testId,
+                scheduledAt = System.currentTimeMillis(),
+                title = testTitle,
+                description = testDesc,
+                soundEnabled = true,
+                vibrationEnabled = prefs.vibrationEnabled
+            )
+            _events.tryEmit("سرویس زنگ در پس‌زمینه محدود شد؛ اعلان جایگزین نمایش داده شد.")
+        }
     }
 
     fun stopActiveRing(context: Context) {
         val intent = Intent(context, AlarmPlaybackService::class.java).apply {
             action = AlarmPlaybackService.ACTION_STOP_ALERT
         }
-        context.startService(intent)
+        runCatching { context.startService(intent) }
+            .onFailure {
+                context.getSystemService(android.app.NotificationManager::class.java)
+                    ?.cancel(AlarmPlaybackService.NOTIFICATION_ID)
+            }
     }
 
     suspend fun exportBackupJson(): String = container.backupManager.exportToJson()

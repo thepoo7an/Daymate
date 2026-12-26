@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,9 @@ import com.daymate.app.domain.model.ReminderHistoryItem
 import com.daymate.app.domain.model.ScheduleType
 import com.daymate.app.domain.model.UserPrefs
 import com.daymate.app.presentation.components.EmptyStateCard
+import com.daymate.app.presentation.components.GlassPanel
+import com.daymate.app.presentation.components.IosSegmentedControl
+import com.daymate.app.presentation.components.IosSwitch
 
 @Composable
 fun RemindersScreen(
@@ -72,7 +76,7 @@ fun RemindersScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -104,25 +108,18 @@ fun RemindersScreen(
                 }
             }
 
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.background
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("فعال و زمان‌بندی‌شده (${reminders.size})") },
-                    icon = { Icon(Icons.Filled.NotificationsActive, contentDescription = null) },
-                    modifier = Modifier.testTag("reminders_tab_active")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("تاریخچه (${history.size})") },
-                    icon = { Icon(Icons.Filled.History, contentDescription = null) },
-                    modifier = Modifier.testTag("reminders_tab_history")
-                )
-            }
+            IosSegmentedControl(
+                options = listOf(0, 1),
+                selectedOption = selectedTab,
+                labelProvider = { idx ->
+                    if (idx == 0) "فعال (${reminders.size})" else "تاریخچه (${history.size})"
+                },
+                onSelect = { selectedTab = it },
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 4.dp)
+                    .testTag("reminders_segmented_tabs")
+            )
 
             if (selectedTab == 0) {
                 LazyColumn(
@@ -169,10 +166,8 @@ fun RemindersScreen(
                         }
                     } else {
                         items(history, key = { it.id }) { item ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            GlassPanel(
+                                shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -216,14 +211,10 @@ private fun ReminderCard(
     onAcknowledge: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Surface(
+    GlassPanel(
         onClick = onEdit,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            1.dp,
-            if (reminder.enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
-        ),
+        shape = RoundedCornerShape(22.dp),
+        accentBorder = if (reminder.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -258,7 +249,7 @@ private fun ReminderCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Switch(
+                IosSwitch(
                     checked = reminder.enabled,
                     onCheckedChange = onToggle
                 )

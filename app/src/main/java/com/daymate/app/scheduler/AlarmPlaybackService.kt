@@ -1,21 +1,27 @@
 package com.daymate.app.scheduler
 
+import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.daymate.app.core.common.DayMateLogger
 import com.daymate.app.core.notifications.NotificationChannels
 import com.daymate.app.data.local.database.DayMateDatabase
@@ -42,6 +48,7 @@ class AlarmPlaybackService : Service() {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var tts: TextToSpeech? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private var activeReminderId: String = ""
     private var activeTitle: String = "یادآوری"
@@ -65,33 +72,88 @@ class AlarmPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_STOP_ALERT -> {
-                val id = intent.getStringExtra(AlarmScheduler.EXTRA_REMINDER_ID) ?: activeReminderId
+                val id = intent.getStringExtra(AlarmScheduler.EXTRA_REMINDER_ID)
+                    ?.takeIf { it.isNotBlank() } ?: activeReminderId
                 recordAcknowledgeAndStop(id)
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE_ALERT -> {
                 val mins = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 10)
-                snoozeAndStop(mins)
+                val id = intent.getStringExtra(AlarmScheduler.EXTRA_REMINDER_ID)
+                    ?.takeIf { it.isNotBlank() } ?: activeReminderId
+                val title = intent.getStringExtra(AlarmScheduler.EXTRA_TITLE)
+                    ?.takeIf { it.isNotBlank() } ?: activeTitle
+                val desc = intent.getStringExtra(AlarmScheduler.EXTRA_DESCRIPTION) ?: activeDescription
+                val sound = intent.getBooleanExtra(AlarmScheduler.EXTRA_SOUND_ENABLED, activeSoundEnabled)
+                val vib = intent.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATION_ENABLED, activeVibrationEnabled)
+                snoozeAndStop(id, title, desc, sound, vib, mins)
                 return START_NOT_STICKY
             }
             else -> {
-                activeReminderId = intent?.getStringExtra(AlarmScheduler.EXTRA_REMINDER_ID) ?: ""
-                activeScheduledAt = intent?.getLongExtra(AlarmScheduler.EXTRA_SCHEDULED_AT, System.currentTimeMillis())
-                    ?: System.currentTimeMillis()
-                activeTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_TITLE) ?: "یادآوری"
-                activeDescription = intent?.getStringExtra(AlarmScheduler.EXTRA_DESCRIPTION) ?: ""
-                activeSoundEnabled = intent?.getBooleanExtra(AlarmScheduler.EXTRA_SOUND_ENABLED, true) ?: true
-                activeVibrationEnabled = intent?.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATION_ENABLED, true) ?: true
+                activeReminderId = intent.getStringExtra(AlarmScheduler.EXTRA_REMINDER_ID) ?: ""
+                activeScheduledAt = intent.getLongExtra(AlarmScheduler.EXTRA_SCHEDULED_AT, System.currentTimeMillis())
+                activeTitle = intent.getStringExtra(AlarmScheduler.EXTRA_TITLE) ?: "یادآوری"
+                activeDescription = intent.getStringExtra(AlarmScheduler.EXTRA_DESCRIPTION) ?: ""
+                activeSoundEnabled = intent.getBooleanExtra(AlarmScheduler.EXTRA_SOUND_ENABLED, true)
+                activeVibrationEnabled = intent.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATION_ENABLED, true)
 
-                startForeground(NOTIFICATION_ID, buildAlertNotification())
+                val notification = buildAlertNotification()
+                val fgStarted = runCatching {
+                    val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    } else {
+                        0
+                    }
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
+                }.onFailure { e ->
+                    DayMateLogger.error("Playback", "start_foreground_failed", e)
+                }.isSuccess
+
+                if (!fgStarted) {
+                    AlarmReceiver.postFallbackNotification(
+                        context = this,
+                        reminderId = activeReminderId,
+                        scheduledAt = activeScheduledAt,
+                        title = activeTitle,
+                        description = activeDescription,
+                        soundEnabled = activeSoundEnabled,
+                        vibrationEnabled = activeVibrationEnabled
+                    )
+                }
+
+                acquireWakeLock()
                 if (activeSoundEnabled) startLoopingAudio()
                 if (activeVibrationEnabled) startVibration()
                 maybeSpeakAnnouncement()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DayMate:AlarmPlayback")?.apply {
+                setReferenceCounted(false)
+                // Safety timeout (10 min) so a forgotten alert never drains the battery indefinitely.
+                acquire(10 * 60_000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
     }
 
     private fun buildAlertNotification(): Notification {
@@ -123,6 +185,11 @@ class AlarmPlaybackService : Service() {
         val snoozeIntent = Intent(this, AlarmPlaybackService::class.java).apply {
             action = ACTION_SNOOZE_ALERT
             putExtra(EXTRA_SNOOZE_MINUTES, 10)
+            putExtra(AlarmScheduler.EXTRA_REMINDER_ID, activeReminderId)
+            putExtra(AlarmScheduler.EXTRA_TITLE, activeTitle)
+            putExtra(AlarmScheduler.EXTRA_DESCRIPTION, activeDescription)
+            putExtra(AlarmScheduler.EXTRA_SOUND_ENABLED, activeSoundEnabled)
+            putExtra(AlarmScheduler.EXTRA_VIBRATION_ENABLED, activeVibrationEnabled)
         }
         val snoozePi = PendingIntent.getService(
             this,
@@ -132,7 +199,7 @@ class AlarmPlaybackService : Service() {
         )
 
         return NotificationCompat.Builder(this, NotificationChannels.CHANNEL_ALARMS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_alarm_notification)
             .setContentTitle(activeTitle)
             .setContentText(activeDescription.ifBlank { "برای توقف یا تعویق لمس کنید" })
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -150,15 +217,15 @@ class AlarmPlaybackService : Service() {
     private fun startLoopingAudio() {
         stopAudio()
         requestAudioFocus()
-        runCatching {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val startedRaw = runCatching {
             val afd = resources.openRawResourceFd(R.raw.daymate_alert)
             val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
+                setAudioAttributes(attributes)
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
                 isLooping = true
@@ -171,7 +238,25 @@ class AlarmPlaybackService : Service() {
             }
             mediaPlayer = player
         }.onFailure { e ->
-            DayMateLogger.error("Playback", "media_start_failed", e)
+            DayMateLogger.error("Playback", "raw_media_start_failed_trying_default", e)
+        }.isSuccess
+
+        if (!startedRaw) {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: return@runCatching
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(attributes)
+                    setDataSource(this@AlarmPlaybackService, uri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                mediaPlayer = player
+            }.onFailure { e ->
+                DayMateLogger.error("Playback", "default_ringtone_failed", e)
+            }
         }
     }
 
@@ -232,6 +317,12 @@ class AlarmPlaybackService : Service() {
         }
     }
 
+    private fun cancelNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
+    }
+
     private fun recordAcknowledgeAndStop(reminderId: String) {
         scope.launch {
             if (reminderId.isNotBlank() && !reminderId.startsWith("appt_") && !reminderId.startsWith("test_")) {
@@ -247,28 +338,36 @@ class AlarmPlaybackService : Service() {
                 }
             }
             stopAlertResources()
+            cancelNotification()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
-    private fun snoozeAndStop(minutes: Int) {
+    private fun snoozeAndStop(
+        reminderId: String,
+        title: String,
+        description: String,
+        soundEnabled: Boolean,
+        vibrationEnabled: Boolean,
+        minutes: Int
+    ) {
         scope.launch {
-            if (activeReminderId.isNotBlank() && !activeReminderId.startsWith("test_")) {
+            if (reminderId.isNotBlank() && !reminderId.startsWith("test_")) {
                 val scheduler = AlarmScheduler(this@AlarmPlaybackService)
                 val outcome = scheduler.scheduleSnooze(
-                    reminderId = activeReminderId,
-                    title = activeTitle,
-                    description = activeDescription,
-                    soundEnabled = activeSoundEnabled,
-                    vibrationEnabled = activeVibrationEnabled,
+                    reminderId = reminderId,
+                    title = title,
+                    description = description,
+                    soundEnabled = soundEnabled,
+                    vibrationEnabled = vibrationEnabled,
                     snoozeMinutes = minutes
                 )
-                if (outcome != null && !activeReminderId.startsWith("appt_")) {
+                if (outcome != null && !reminderId.startsWith("appt_")) {
                     runCatching {
                         val db = DayMateDatabase.getInstance(this@AlarmPlaybackService)
                         db.reminderHistoryDao().updateLatestAction(
-                            reminderId = activeReminderId,
+                            reminderId = reminderId,
                             ackAt = null,
                             actionType = HistoryAction.SNOOZED.name,
                             snoozedUntil = outcome.scheduledAtMs
@@ -277,6 +376,7 @@ class AlarmPlaybackService : Service() {
                 }
             }
             stopAlertResources()
+            cancelNotification()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -302,6 +402,7 @@ class AlarmPlaybackService : Service() {
             tts?.shutdown()
         }
         tts = null
+        releaseWakeLock()
     }
 
     override fun onDestroy() {
